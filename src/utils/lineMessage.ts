@@ -112,3 +112,16 @@ export function formatMonthlySummaryMessage(settings: AppSettings, stats: Monthl
 export function getLineShareUrl(message: string): string {
   return `https://line.me/R/share?text=${encodeURIComponent(message)}`;
 }
+
+/**
+ * 電腦版瀏覽器專用的 LINE 官方網頁分享連結
+ */
+export function getDesktopLineShareUrl(message: string): string {
+  return `https://social-plugins.line.me/lineit/share?text=${encodeURIComponent(message)}`;
+}
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+

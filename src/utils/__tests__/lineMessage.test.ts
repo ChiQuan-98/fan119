@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatReminderMessage,
   formatSettlementMessage,
+  getDesktopLineShareUrl,
   getLineShareUrl,
 } from '../lineMessage';
 import type { AppSettings, Expense, NetBalanceSummary } from '../../types';
@@ -88,5 +89,11 @@ describe('lineMessage', () => {
     const url = getLineShareUrl(msg);
     expect(url.startsWith('https://line.me/R/share?text=')).toBe(true);
     expect(decodeURIComponent(url.replace('https://line.me/R/share?text=', ''))).toBe(msg);
+
+    const desktopUrl = getDesktopLineShareUrl(msg);
+    expect(desktopUrl.startsWith('https://social-plugins.line.me/lineit/share?text=')).toBe(true);
+    expect(
+      decodeURIComponent(desktopUrl.replace('https://social-plugins.line.me/lineit/share?text=', ''))
+    ).toBe(msg);
   });
 });

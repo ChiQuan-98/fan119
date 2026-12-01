@@ -6,6 +6,7 @@ import {
   Handshake,
   Loader2,
   MessageCircle,
+  Share2,
   X,
 } from 'lucide-react';
 import type {
@@ -22,9 +23,36 @@ import { formatTWD, getTodayISO } from '../utils/format';
 import {
   formatReminderMessage,
   formatSettlementMessage,
+  getDesktopLineShareUrl,
   getLineShareUrl,
+  isMobileDevice,
 } from '../utils/lineMessage';
 import { ExpenseFormCard } from './ExpenseFormCard';
+
+async function copyTextSafely(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    document.body.removeChild(area);
+  }
+}
+
+function openLineShare(text: string): void {
+  // 背景先備份一份到剪貼簿，不阻塞同步點擊手勢以免瀏覽器攔截開啟視窗
+  void copyTextSafely(text);
+  if (isMobileDevice()) {
+    // 手機上使用同頁跳轉直接觸發 iOS Universal Links / Android App Links 喚醒 LINE App
+    window.location.href = getLineShareUrl(text);
+  } else {
+    // 電腦版使用 LINE 官方網頁分享視窗
+    window.open(getDesktopLineShareUrl(text), '_blank', 'noopener,noreferrer');
+  }
+}
 
 function ModalBackdrop({
   title,
@@ -120,9 +148,20 @@ export function SettleUpModal({
 
   const handleCopy = async () => {
     if (!completedMessage) return;
-    await navigator.clipboard.writeText(completedMessage);
+    await copyTextSafely(completedMessage);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const handleNativeShare = async () => {
+    if (!completedMessage || !canNativeShare) return;
+    try {
+      await navigator.share({ title: settings.appTitle, text: completedMessage });
+    } catch {
+      // 使用者取消分享
+    }
   };
 
   return (
@@ -147,16 +186,25 @@ export function SettleUpModal({
               {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
               {copied ? '已複製' : '複製文字'}
             </button>
-            <a
-              href={getLineShareUrl(completedMessage)}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => openLineShare(completedMessage)}
               className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] py-2.5 text-xs font-bold text-white"
             >
               <MessageCircle className="w-4 h-4" />
               傳送到 LINE
-            </a>
+            </button>
           </div>
+          {canNativeShare && (
+            <button
+              type="button"
+              onClick={handleNativeShare}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 py-2.5 text-xs font-bold"
+            >
+              <Share2 className="w-4 h-4" />
+              使用手機系統分享（選 LINE 聯絡人）
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -316,18 +364,20 @@ export function LineShareModal({
         });
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(messageText);
-    } catch {
-      const area = document.createElement('textarea');
-      area.value = messageText;
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand('copy');
-      document.body.removeChild(area);
-    }
+    await copyTextSafely(messageText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const handleNativeShare = async () => {
+    if (!canNativeShare) return;
+    try {
+      await navigator.share({ title: settings.appTitle, text: messageText });
+    } catch {
+      // 使用者取消分享
+    }
   };
 
   return (
@@ -381,16 +431,25 @@ export function LineShareModal({
             {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
             {copied ? '已複製到剪貼簿' : '一鍵複製文字'}
           </button>
-          <a
-            href={getLineShareUrl(messageText)}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => openLineShare(messageText)}
             className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] py-3 text-xs font-bold text-white shadow-sm transition"
           >
             <MessageCircle className="w-4 h-4" />
             直接傳送到 LINE
-          </a>
+          </button>
         </div>
+        {canNativeShare && (
+          <button
+            type="button"
+            onClick={handleNativeShare}
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-950/70 text-blue-700 dark:text-blue-300 py-2.5 text-xs font-bold transition"
+          >
+            <Share2 className="w-4 h-4" />
+            使用手機系統分享（選 LINE 聯絡人）
+          </button>
+        )}
       </div>
     </ModalBackdrop>
   );
