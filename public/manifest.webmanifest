@@ -1,0 +1,18 @@
+{
+  "name": "銓 & 芳 雲端分帳",
+  "short_name": "銓 & 芳分帳",
+  "description": "兩人專屬的日常分帳網頁，資料同步儲存於 Google 試算表",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f62fe",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

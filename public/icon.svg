@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="120" fill="url(#bg)" />
+  <circle cx="198" cy="212" r="66" fill="#ffffff" fill-opacity="0.95" />
+  <circle cx="314" cy="212" r="66" fill="#bae6fd" fill-opacity="0.9" />
+  <path d="M132 346c0-42 48-68 124-68s124 26 124 68v18c0 16-13 28-28 28H160c-15 0-28-12-28-28v-18z" fill="#ffffff" fill-opacity="0.95" />
+  <text x="256" y="362" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="68" font-weight="800" fill="#1d4ed8">$</text>
+</svg>
