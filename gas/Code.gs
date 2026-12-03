@@ -237,6 +237,47 @@ function doPost(e) {
 
 const SESSION_TTL_DAYS = 30;
 const SESSION_RENEW_THRESHOLD_DAYS = 15;
+const ALLOWED_RECEIPT_MIMES = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+const MAX_RECEIPT_BYTES = 3 * 1024 * 1024;
+
+function constantTimeEquals_(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function sanitizeSheetText_(val) {
+  const str = String(val === undefined || val === null ? '' : val);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return "'" + str;
+  }
+  return str;
+}
+
+function assertValidExpenseNumbers_(expense) {
+  const fields = ['originalAmount', 'exchangeRate', 'amountTWD', 'shareA', 'shareB'];
+  for (let i = 0; i < fields.length; i++) {
+    const k = fields[i];
+    const v = expense[k];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
+      throw new Error('金額欄位數值不合法：' + k);
+    }
+  }
+  if (expense.amountTWD <= 0) {
+    throw new Error('消費金額必須大於 0');
+  }
+  if (expense.exchangeRate <= 0) {
+    throw new Error('匯率必須大於 0');
+  }
+}
 
 /**
  * 取得或自動生成伺服器端 HMAC 簽章密鑰（僅存在 GAS Script Properties）
@@ -283,7 +324,7 @@ function verifySessionToken_(sessionToken, emailA, emailB) {
   const encodedPayload = parts[0];
   const providedSig = parts[1];
   const expectedSig = signSessionPayload_(encodedPayload);
-  if (providedSig !== expectedSig) return null;
+  if (!constantTimeEquals_(providedSig, expectedSig)) return null;
 
   try {
     const jsonStr = Utilities.newBlob(Utilities.base64DecodeWebSafe(encodedPayload)).getDataAsString('UTF-8');
@@ -478,6 +519,7 @@ function handleAddExpense_(payload, auth) {
     updatedAt: now,
   };
 
+  assertValidExpenseNumbers_(expense);
   sheet.appendRow(expenseToRow_(expense));
   return { expense: expense };
 }
@@ -535,6 +577,7 @@ function handleUpdateExpense_(payload) {
     updatedAt: new Date().toISOString(),
   };
 
+  assertValidExpenseNumbers_(updated);
   sheet.getRange(rowIndex, 1, 1, HEADERS.Expenses.length).setValues([expenseToRow_(updated)]);
   return { expense: updated };
 }
@@ -695,14 +738,14 @@ function handleSaveTemplate_(payload) {
 
   const row = [
     tpl.id,
-    tpl.title,
+    sanitizeSheetText_(tpl.title),
     tpl.category,
     tpl.defaultAmount,
     tpl.currency,
     tpl.defaultPayer,
     tpl.splitType,
     tpl.customShareA,
-    tpl.note,
+    sanitizeSheetText_(tpl.note),
     tpl.sortOrder,
   ];
 
@@ -734,7 +777,7 @@ function handleSaveCategory_(payload) {
   const rowIndex = findRowIndexById_(sheet, id);
   const row = [
     id,
-    String(payload.name || '').trim(),
+    sanitizeSheetText_(String(payload.name || '').trim()),
     String(payload.icon || 'Tag'),
     String(payload.color || '#64748b'),
     Number(payload.sortOrder || sheet.getLastRow()),
@@ -775,7 +818,7 @@ function handleUpdateSettings_(payload) {
   });
 
   const rows = Object.keys(next).map(function (k) {
-    return [k, next[k]];
+    return [k, sanitizeSheetText_(next[k])];
   });
 
   if (sheet.getLastRow() > 1) {
@@ -844,21 +887,49 @@ function grantFolderAccessToWhitelist_(folder) {
   });
 }
 
+function isFileInReceiptFolder_(file) {
+  const folderId = getOrCreateReceiptFolder_().getId();
+  const parents = file.getParents();
+  while (parents.hasNext()) {
+    if (parents.next().getId() === folderId) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isReceiptRegisteredInExpenses_(ss, fileId) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.EXPENSES);
+  if (!sheet || sheet.getLastRow() <= 1) return false;
+  const receiptCol = HEADERS.Expenses.indexOf('receiptFileId') + 1;
+  const values = sheet.getRange(2, receiptCol, sheet.getLastRow() - 1, 1).getValues();
+  const target = String(fileId);
+  for (let i = 0; i < values.length; i++) {
+    if (String(values[i][0]) === target) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function saveReceiptToDrive_(dataUrl, dateStr, title, expenseId) {
   const folder = getOrCreateReceiptFolder_();
-  const match = String(dataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  const match = String(dataUrl).match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
   if (!match) {
-    throw new Error('收據圖片格式不正確');
+    throw new Error('收據圖片格式不支援（僅允許 JPEG / PNG / WebP）');
   }
   const mimeType = match[1];
   const base64Data = match[2];
-  const ext = mimeType.indexOf('png') !== -1 ? 'png' : 'jpg';
+  const ext = ALLOWED_RECEIPT_MIMES[mimeType] || 'jpg';
   const safeTitle = String(title || 'receipt')
     .replace(/[\\/:*?"<>|]/g, '')
     .slice(0, 24);
   const fileName = (dateStr || 'receipt') + '_' + safeTitle + '_' + String(expenseId).slice(-6) + '.' + ext;
 
   const bytes = Utilities.base64Decode(base64Data);
+  if (!bytes || !bytes.length || bytes.length > MAX_RECEIPT_BYTES) {
+    throw new Error('收據圖片大小超過 3MB 上限');
+  }
   const blob = Utilities.newBlob(bytes, mimeType, fileName);
   const file = folder.createFile(blob);
   return file.getId();
@@ -868,9 +939,13 @@ function handleGetReceiptImage_(fileId) {
   if (!fileId) {
     throw new Error('缺少收據檔案編號');
   }
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!isReceiptRegisteredInExpenses_(ss, fileId)) {
+    throw new Error('無權限存取此收據檔案');
+  }
   const file = DriveApp.getFileById(String(fileId));
-  if (file.isTrashed()) {
-    throw new Error('該收據照片已被刪除');
+  if (file.isTrashed() || !isFileInReceiptFolder_(file)) {
+    throw new Error('無權限存取此收據檔案');
   }
   const blob = file.getBlob();
   const mimeType = blob.getContentType() || 'image/jpeg';
@@ -885,7 +960,12 @@ function handleGetReceiptImage_(fileId) {
 
 function trashDriveFileSafely_(fileId) {
   try {
-    DriveApp.getFileById(String(fileId)).setTrashed(true);
+    const file = DriveApp.getFileById(String(fileId));
+    if (!isFileInReceiptFolder_(file)) {
+      Logger.log('略過非收據資料夾檔案的刪除要求 (' + fileId + ')');
+      return;
+    }
+    file.setTrashed(true);
   } catch (err) {
     Logger.log('刪除收據檔案失敗 (' + fileId + '): ' + err.message);
   }
@@ -935,7 +1015,7 @@ function expenseToRow_(e) {
     e.id,
     e.type,
     e.date,
-    e.title,
+    sanitizeSheetText_(e.title),
     e.category,
     e.currency,
     e.originalAmount,
@@ -947,7 +1027,7 @@ function expenseToRow_(e) {
     e.shareB,
     e.status,
     e.settlementBatchId,
-    e.note,
+    sanitizeSheetText_(e.note),
     e.receiptFileId,
     e.createdBy,
     e.createdAt,
