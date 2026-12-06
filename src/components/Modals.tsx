@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
-  Copy,
   ExternalLink,
   Handshake,
   Loader2,
@@ -52,6 +51,63 @@ function openLineShare(text: string): void {
     // 電腦版使用 LINE 官方網頁分享視窗
     window.open(getDesktopLineShareUrl(text), '_blank', 'noopener,noreferrer');
   }
+}
+
+/**
+ * 雙按鈕分享列：左側為「手機系統分享」（不支援原生分享的桌面環境自動退回複製），右側為 LINE 分享
+ */
+function ShareActionButtons({
+  appTitle,
+  messageText,
+  lineButtonLabel,
+  buttonPaddingClass = 'py-2.5',
+}: {
+  appTitle: string;
+  messageText: string;
+  lineButtonLabel: string;
+  buttonPaddingClass?: string;
+}) {
+  const [copiedFallback, setCopiedFallback] = useState(false);
+
+  const handleSystemShare = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: appTitle, text: messageText });
+      } catch {
+        // 使用者取消分享
+      }
+      return;
+    }
+
+    await copyTextSafely(messageText);
+    setCopiedFallback(true);
+    setTimeout(() => setCopiedFallback(false), 2000);
+  };
+
+  return (
+    <div className="grid grid-cols-2 gap-2.5">
+      <button
+        type="button"
+        onClick={handleSystemShare}
+        className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 ${buttonPaddingClass} text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition`}
+      >
+        {copiedFallback ? (
+          <Check className="w-4 h-4 text-emerald-500" />
+        ) : (
+          <Share2 className="w-4 h-4" />
+        )}
+        {copiedFallback ? '已複製文字' : '手機系統分享'}
+      </button>
+      <button
+        type="button"
+        onClick={() => openLineShare(messageText)}
+        className={`inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] ${buttonPaddingClass} text-xs font-bold text-white shadow-sm transition`}
+      >
+        <MessageCircle className="w-4 h-4" />
+        {lineButtonLabel}
+      </button>
+    </div>
+  );
 }
 
 function ModalBackdrop({
@@ -111,7 +167,6 @@ export function SettleUpModal({
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [completedMessage, setCompletedMessage] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const payerName = payer === 'A' ? settings.userAName : settings.userBName;
   const receiverName = payer === 'A' ? settings.userBName : settings.userAName;
@@ -146,24 +201,6 @@ export function SettleUpModal({
     }
   };
 
-  const handleCopy = async () => {
-    if (!completedMessage) return;
-    await copyTextSafely(completedMessage);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-
-  const handleNativeShare = async () => {
-    if (!completedMessage || !canNativeShare) return;
-    try {
-      await navigator.share({ title: settings.appTitle, text: completedMessage });
-    } catch {
-      // 使用者取消分享
-    }
-  };
-
   return (
     <ModalBackdrop title="帳務結清與還款" onClose={onClose}>
       {completedMessage ? (
@@ -177,34 +214,11 @@ export function SettleUpModal({
           <pre className="whitespace-pre-wrap font-sans text-xs rounded-2xl bg-slate-50 dark:bg-slate-800 p-3.5 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
             {completedMessage}
           </pre>
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200"
-            >
-              {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-              {copied ? '已複製' : '複製文字'}
-            </button>
-            <button
-              type="button"
-              onClick={() => openLineShare(completedMessage)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] py-2.5 text-xs font-bold text-white"
-            >
-              <MessageCircle className="w-4 h-4" />
-              傳送到 LINE
-            </button>
-          </div>
-          {canNativeShare && (
-            <button
-              type="button"
-              onClick={handleNativeShare}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 py-2.5 text-xs font-bold"
-            >
-              <Share2 className="w-4 h-4" />
-              使用手機系統分享（選 LINE 聯絡人）
-            </button>
-          )}
+          <ShareActionButtons
+            appTitle={settings.appTitle}
+            messageText={completedMessage}
+            lineButtonLabel="傳送到 LINE"
+          />
           <button
             type="button"
             onClick={onClose}
@@ -349,7 +363,6 @@ export function LineShareModal({
   const [includeItems, setIncludeItems] = useState(true);
   const [includePaymentInfo, setIncludePaymentInfo] = useState(true);
   const [customGreeting, setCustomGreeting] = useState('');
-  const [copied, setCopied] = useState(false);
 
   const messageText =
     mode === 'custom'
@@ -362,23 +375,6 @@ export function LineShareModal({
           includePaymentInfo,
           customGreeting,
         });
-
-  const handleCopy = async () => {
-    await copyTextSafely(messageText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-
-  const handleNativeShare = async () => {
-    if (!canNativeShare) return;
-    try {
-      await navigator.share({ title: settings.appTitle, text: messageText });
-    } catch {
-      // 使用者取消分享
-    }
-  };
 
   return (
     <ModalBackdrop
@@ -422,34 +418,12 @@ export function LineShareModal({
           {messageText}
         </pre>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 py-3 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
-          >
-            {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-            {copied ? '已複製到剪貼簿' : '一鍵複製文字'}
-          </button>
-          <button
-            type="button"
-            onClick={() => openLineShare(messageText)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] py-3 text-xs font-bold text-white shadow-sm transition"
-          >
-            <MessageCircle className="w-4 h-4" />
-            直接傳送到 LINE
-          </button>
-        </div>
-        {canNativeShare && (
-          <button
-            type="button"
-            onClick={handleNativeShare}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-950/70 text-blue-700 dark:text-blue-300 py-2.5 text-xs font-bold transition"
-          >
-            <Share2 className="w-4 h-4" />
-            使用手機系統分享（選 LINE 聯絡人）
-          </button>
-        )}
+        <ShareActionButtons
+          appTitle={settings.appTitle}
+          messageText={messageText}
+          lineButtonLabel="直接傳送到 LINE"
+          buttonPaddingClass="py-3"
+        />
       </div>
     </ModalBackdrop>
   );
